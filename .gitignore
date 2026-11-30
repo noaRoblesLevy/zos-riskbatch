@@ -1,0 +1,13 @@
+# Koersdata (Yahoo, niet herverdelen): opnieuw maken met tools/fetch_data.py
+data/
+# Gegenereerde JCL met userid
+build/
+# Python
+__pycache__/
+*.pyc
+# Geheimen en lokale config: nooit committen
+zowe.config*.json
+*.pem
+zpw.txt
+.env
+*.stackdump

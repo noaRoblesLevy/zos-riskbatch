@@ -1,0 +1,2 @@
+# z/OS-bestanden moeten LF hebben: CRLF breekt shell, JCL en REXX
+* text=auto eol=lf
