@@ -13,8 +13,11 @@ export PYTHONHOME=$PY
 unset PYTHONPATH
 
 mkdir -p "$WORK"
-for ds in PRICES POSITION LIMITS; do
-  if ! cp "//'$HLQ.RISK.$ds'" "$WORK/$ds.txt"; then
+# dataset -> bestand voor de engine. POSVALID en POSREJ komen van de
+# COBOL-stap RISKVAL: de engine rekent enkel met goedgekeurde posities.
+for pair in PRICES:PRICES POSVALID:POSITION LIMITS:LIMITS POSREJ:REJECTS; do
+  ds=${pair%%:*}; file=${pair##*:}
+  if ! cp "//'$HLQ.RISK.$ds'" "$WORK/$file.txt"; then
     echo "RISK000E kan $HLQ.RISK.$ds niet lezen" >&2
     exit 12
   fi

@@ -37,7 +37,7 @@ do i = 1 to rpt.0
   if left(line, 8) = 'BACKTEST' then book = ''
   status = word(line, words(line))
   /* NORMAL staat er ter vergelijking en telt niet mee voor de RC */
-  if wordpos(status, 'BREACH NOLIMIT REJECT RED') > 0 & ,
+  if wordpos(status, 'BREACH NOLIMIT REJECT RED REJECTED') > 0 & ,
      wordpos('NORMAL', line) = 0 then do
     alerts = alerts + 1
     say 'RISKRC04W' left(book, 8) space(line)

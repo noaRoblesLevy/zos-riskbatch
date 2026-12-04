@@ -256,15 +256,26 @@ def main(work):
     days, tickers, prices = load_prices(work / "PRICES.txt")
     books = load_positions(work / "POSITION.txt")
     limits = load_limits(work / "LIMITS.txt")
+    # Afgekeurde posities van de COBOL-stap (bestaat niet bij een lokale test)
+    rej_file = work / "REJECTS.txt"
+    rejects = read_records(rej_file) if rej_file.exists() else []
 
     window = prices[-(WINDOW + 1):]
     rets = simple_returns(window)
     rule = "-" * 66
+    rc = RC_OK
+    n_ok = sum(len(b) for b in books.values())
     lines = ["RISKBATCH  END-OF-DAY RISK REPORT  AS OF " + days[-1],
              "=" * 66,
-             "BOOK     MEASURE METHOD      VALUE (USD)    LIMIT (USD)  STATUS",
-             rule]
-    rc = RC_OK
+             "INPUT VALIDATION (COBOL RISKVAL) %4d ACCEPTED %4d REJECTED  %s"
+             % (n_ok, len(rejects), "REJECTED" if rejects else "OK")]
+    for r in rejects:                      # origineel record + reden
+        lines.append("  " + r.rstrip()[:78])
+    if rejects:
+        rc = RC_BREACH                     # afgekeurde invoer: operations moet kijken
+    lines += [rule,
+              "BOOK     MEASURE METHOD      VALUE (USD)    LIMIT (USD)  STATUS",
+              rule]
     for book in sorted(books):
         expo = exposures(window, tickers, books[book])
         hist = rets @ expo                      # 250 historische P&L-dagen

@@ -1,0 +1,8 @@
+//@HLQ@C  JOB (ACCT),'RISKCOMP',CLASS=A,MSGCLASS=X,NOTIFY=&SYSUID
+//*--------------------------------------------------------------------
+//* COMPILEERT EN LINKT HET COBOL-PROGRAMMA RISKVAL NAAR HLQ.LOAD
+//* EENMALIG NA ELKE WIJZIGING (DEPLOY.SH DOET DIT AUTOMATISCH)
+//*--------------------------------------------------------------------
+//COBRUN   EXEC IGYWCL
+//COBOL.SYSIN  DD DSN=&SYSUID..RISK.CBL(RISKVAL),DISP=SHR
+//LKED.SYSLMOD DD DSN=&SYSUID..LOAD(RISKVAL),DISP=SHR
