@@ -33,7 +33,12 @@ book   = ''
 do i = 1 to rpt.0
   line = strip(rpt.i, 'T')
   if word(line, 2) = 'GROSS' then book = word(line, 1)
-  if wordpos('BREACH', line) > 0 | wordpos('NOLIMIT', line) > 0 then do
+  /* backtestregels beginnen zelf met de booknaam */
+  if left(line, 8) = 'BACKTEST' then book = ''
+  status = word(line, words(line))
+  /* NORMAL staat er ter vergelijking en telt niet mee voor de RC */
+  if wordpos(status, 'BREACH NOLIMIT REJECT RED') > 0 & ,
+     wordpos('NORMAL', line) = 0 then do
     alerts = alerts + 1
     say 'RISKRC04W' left(book, 8) space(line)
   end
@@ -46,5 +51,5 @@ if final = '' | datatype(final, 'W') = 0 then do
 end
 
 if alerts = 0 then say 'RISKRC00I alle books binnen limiet'
-else say 'RISKRC04W' alerts 'limietmelding(en), zie RISK.REPORT'
+else say 'RISKRC04W' alerts 'melding(en), zie RISK.REPORT'
 exit final

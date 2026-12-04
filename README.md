@@ -18,6 +18,7 @@ tools/fetch_data.py  --Zowe CLI-->  HLQ.RISK.PRICES     (FB/80, fixed columns)
                                     RISKJOB (JCL)
                                      STEP ENGINE  BPXBATCH -> Python 3.9 + NumPy 1.18
                                                   VaR99 / ES97.5: HIST, NORMAL, MC-T5
+                                                  rolling backtest + Kupiec test
                                      STEP RISKRC  REXX (IRXJCL) reads the report,
                                                   sets job RC: 0 = OK, 4 = limit alert
                                           |
@@ -42,6 +43,14 @@ EQUITY   GROSS EXPOSURE     2321184.00
 MACRO    GROSS EXPOSURE     1152175.00
          VAR99   HIST          19350.34       18000.00  BREACH
          ...
+BACKTEST VAR99  729 DAYS  20240103 - 20261127
+BOOK     METHOD  EXCEPT  EXPECT  KUPIEC LR  P-VALUE  LAST250  ZONE
+------------------------------------------------------------------
+EQUITY   HIST        15     7.3       6.31    0.012        4  REJECT
+EQUITY   NORMAL      17     7.3       9.50    0.002        4  REJECT
+MACRO    HIST        10     7.3       0.91    0.340        2  GREEN
+MACRO    NORMAL      11     7.3       1.65    0.199        4  GREEN
+...
 RETURN CODE 4
 ```
 
@@ -51,6 +60,7 @@ And in the job log, readable by operations without opening the report:
 $HASP395 Z71814RB ENDED - RC=0004
 RISKRC04W MACRO    VAR99 HIST 19350.34 18000.00 BREACH
 RISKRC04W MACRO    ES975 HIST 23712.53 22000.00 BREACH
+RISKRC04W          EQUITY HIST 15 7.3 6.31 0.012 4 REJECT
 ```
 
 ## Risk methodology
@@ -71,6 +81,25 @@ choice: under normality both are about 2.33 sigma, but ES also sees how deep the
 
 The Monte Carlo uses a fixed seed (NumPy `default_rng`, PCG64): the mainframe (NumPy 1.18)
 and a laptop (NumPy 2.4) produce the **same report to the cent**.
+
+### Backtesting
+
+Every day from day 251 on, VaR99 is computed from the 250 returns before it (exposure at that
+day's prices) and compared with the next day's actual P&L: 729 test days, no look-ahead.
+
+- **Kupiec proportion-of-failures test**: likelihood ratio of the observed exception rate
+  against 1%, chi-squared with 1 degree of freedom. Without SciPy on z/OS, the p-value uses
+  `erfc(sqrt(LR/2))`; it matches `scipy.stats.chi2.sf` to four decimals.
+- **Basel traffic light** over the last 250 days: 0-4 exceptions green, 5-9 yellow, 10+ red.
+
+Result: the EQUITY book has **15 exceptions where 7.3 are expected**, and Kupiec rejects
+historical VaR at the 5% level (p = 0.012). The exceptions cluster around
+**1-5 August 2024** (yen carry-trade unwind) and **3-10 April 2025** (tariff sell-off).
+A 250-day historical window reacts too slowly when volatility jumps; the delta-normal
+model does even worse (17 exceptions). The MACRO book passes.
+
+A rejected backtest on the limit method (`REJECT`) or a red zone (`RED`) is model risk and
+also sets RC 4; `YELLOW` is shown as a warning.
 
 ### Limit logic
 
@@ -122,7 +151,8 @@ rexx/RISKRC.rexx      REXX step: reads the report, sets the job return code
 
 ## Roadmap
 
-- [ ] Rolling backtest of VaR99 with the Kupiec proportion-of-failures test
+- [x] Rolling backtest of VaR99 with the Kupiec proportion-of-failures test
+- [ ] Volatility-weighted (EWMA) historical VaR to react faster to regime changes
 - [ ] COBOL step that validates positions before the engine runs
 - [ ] REXX command in TSO to browse the report
 - [ ] Streamlit dashboard fed through Zowe CLI

@@ -149,6 +149,75 @@ def monte_carlo_pnl(returns, expo, n=N_SIMS, df=T_DF, seed=SEED):
     return sim @ expo
 
 
+# ---------------------------------------------------------------- backtest
+def backtest(prices, tickers, positions, method, level=0.99, window=WINDOW):
+    """Doorschuivende backtest van de 1-daagse VaR.
+
+    Voor elke testdag t: VaR uit de `window` rendementen ervoor, met de
+    blootstelling op dag t (zelfde aantallen, koers van die dag). Daarna de
+    werkelijke P&L van dag t+1 ernaast. Overschrijding = verlies > VaR.
+    Geeft een booleaanse array (True = overschrijding), oudste dag eerst.
+    """
+    rets = simple_returns(prices)
+    qty = np.array([positions.get(t, 0) for t in tickers], dtype=float)
+    hits = []
+    for t in range(window, len(rets)):
+        past = rets[t - window:t]
+        expo = qty * prices[t]          # prices[t] = koers bij aanvang van rets[t]
+        if method == "HIST":
+            var = historical_var(past @ expo, level)
+        else:
+            var = parametric_var(past, expo, level)
+        hits.append(rets[t] @ expo < -var)
+    return np.array(hits)
+
+
+def kupiec_pof(exceptions, days, p=0.01):
+    """Kupiec proportion-of-failures test.
+
+    H0: de echte overschrijdingskans is p (het model is juist gekalibreerd).
+    LR = -2 ln[ (1-p)^(T-x) p^x ] + 2 ln[ (1-x/T)^(T-x) (x/T)^x ]
+    Onder H0 is LR chi-kwadraat met 1 vrijheidsgraad; verwerp bij LR > 3.841
+    (5%). Voor 1 vrijheidsgraad geldt p-waarde = erfc(sqrt(LR/2)).
+    Geeft (LR, p-waarde).
+    """
+    import math
+    x, T = exceptions, days
+
+    def loglik(prob):
+        # 0 * ln(0) = 0: anders crasht het bij x = 0 of x = T
+        a = (T - x) * math.log(1.0 - prob) if x < T else 0.0
+        b = x * math.log(prob) if x > 0 else 0.0
+        return a + b
+
+    lr = max(0.0, -2.0 * (loglik(p) - loglik(x / T)))
+    return lr, math.erfc(math.sqrt(lr / 2.0))
+
+
+def basel_zone(exceptions_250):
+    """Basel traffic light voor VaR99 over 250 dagen."""
+    if exceptions_250 <= 4:
+        return "GREEN"
+    if exceptions_250 <= 9:
+        return "YELLOW"
+    return "RED"
+
+
+def check_backtest(lr_pvalue, zone):
+    """Modelstatus voor het rapport en de RC (enkel getoetst voor HIST).
+
+    REJECT : Kupiec verwerpt het model op 5% (te veel of te weinig hits)
+    RED    : Basel rode zone, toezichthouder zou het model afkeuren
+    Beide zijn modelrisico: operations moet het zien, dus RC 4.
+    YELLOW is een waarschuwing (RC 0).
+    """
+    if zone == "RED":
+        return "RED", RC_BREACH
+    if lr_pvalue < 0.05:
+        return "REJECT", RC_BREACH
+    return zone, RC_OK
+
+
 # ---------------------------------------------------------------- limieten
 def check_limit(value, limit):
     """Vergelijkt een risicomaatstaf met zijn limiet.
@@ -222,6 +291,25 @@ def main(work):
             lines.append("%-8s %-7s %-7s %14.2f %14s  %s"
                          % ("", measure, method, value, lim_txt, status))
         lines.append(rule)
+
+    # Backtest over alle beschikbare dagen (niet enkel het laatste venster).
+    n_test = len(prices) - 1 - WINDOW
+    lines += ["BACKTEST VAR99  %d DAYS  %s - %s"
+              % (n_test, days[WINDOW + 1], days[-1]),
+              "BOOK     METHOD  EXCEPT  EXPECT  KUPIEC LR  P-VALUE  LAST250  ZONE",
+              rule]
+    for book in sorted(books):
+        for method in ("HIST", "NORMAL"):
+            hits = backtest(prices, tickers, books[book], method)
+            x, x250 = int(hits.sum()), int(hits[-WINDOW:].sum())
+            lr, pval = kupiec_pof(x, len(hits), 0.01)
+            zone, line_rc = check_backtest(pval, basel_zone(x250))
+            if method == "HIST":    # enkel de limietmethode bepaalt de RC
+                rc = max(rc, line_rc)
+            lines.append("%-8s %-7s %6d %7.1f %10.2f %8.3f %8d  %s"
+                         % (book, method, x, 0.01 * len(hits), lr, pval,
+                            x250, zone))
+    lines.append(rule)
     lines += ["WINDOW %d DAYS | MC %d SIMS, STUDENT-T DF=%d, SEED %d"
               % (WINDOW, N_SIMS, T_DF, SEED),
               "LIMITS CHECKED ON HIST; NORMAL AND MC-T5 FOR COMPARISON",
