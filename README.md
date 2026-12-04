@@ -30,6 +30,20 @@ tools/fetch_data.py  --Zowe CLI-->  HLQ.RISK.PRICES     (FB/80, fixed columns)
                                     rerun, change limits
 ```
 
+## Dashboard
+
+![Risk by method and the EQUITY backtest](docs/dashboard-charts.png)
+
+A Streamlit dashboard on the laptop downloads `HLQ.RISK.REPORT` and `HLQ.RISK.BTSERIES` through
+Zowe CLI and has a button that submits RISKJOB on z/OS. It computes nothing itself: every number
+on the page was produced by the batch on the mainframe. The backtest chart shows why the model
+fails for EQUITY: the 250-day VaR line only steps down *after* the April 2025 sell-off.
+
+```sh
+pip install -r dashboard/requirements.txt
+streamlit run dashboard/app.py
+```
+
 ## The TSO command
 
 ```
@@ -193,6 +207,7 @@ zos/run.sh            USS: copy data sets to USS, run the engine, copy the repor
 zos/engine.py         USS: risk engine (Python 3.9, NumPy 1.18, no SciPy)
 rexx/RISKRC.rexx      REXX step: reads the report, sets the job return code
 rexx/RISK.rexx        TSO command: dashboard, rerun, change limits
+dashboard/app.py      Streamlit dashboard (Zowe CLI -> report + backtest series)
 ```
 
 ## Things the mainframe taught me
@@ -216,6 +231,6 @@ rexx/RISK.rexx        TSO command: dashboard, rerun, change limits
 - [ ] Volatility-weighted (EWMA) historical VaR to react faster to regime changes
 - [x] COBOL step that validates positions before the engine runs
 - [x] REXX command in TSO to browse the report, rerun and change limits
-- [ ] Streamlit dashboard fed through Zowe CLI
+- [x] Streamlit dashboard fed through Zowe CLI
 
 Price data comes from Yahoo Finance via `yfinance` and is not included in this repository.

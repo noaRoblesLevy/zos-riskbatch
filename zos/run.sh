@@ -23,7 +23,7 @@ for pair in PRICES:PRICES POSVALID:POSITION LIMITS:LIMITS POSREJ:REJECTS; do
   fi
 done
 
-rm -f "$WORK/REPORT.txt"   # nooit een rapport van een vorige run doorgeven
+rm -f "$WORK/REPORT.txt" "$WORK/BTSERIES.txt"   # nooit uitvoer van een vorige run doorgeven
 "$PY/bin/python3" "$HOME_DIR/engine.py" "$WORK"
 rc=$?
 
@@ -39,5 +39,10 @@ if [ ! -s "$WORK/REPORT.txt" ]; then
   exit 12
 fi
 cp "$WORK/REPORT.txt" "//'$HLQ.RISK.REPORT'" || exit 12
+# dagreeksen van de backtest voor het dashboard (geen invloed op de RC)
+if [ -s "$WORK/BTSERIES.txt" ]; then
+  cp "$WORK/BTSERIES.txt" "//'$HLQ.RISK.BTSERIES'" ||
+    echo "RISK004W kon $HLQ.RISK.BTSERIES niet schrijven" >&2
+fi
 echo "RISK999I engine klaar, rapport in $HLQ.RISK.REPORT (engine RC=$rc)"
 exit 0

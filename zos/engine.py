@@ -156,20 +156,21 @@ def backtest(prices, tickers, positions, method, level=0.99, window=WINDOW):
     Voor elke testdag t: VaR uit de `window` rendementen ervoor, met de
     blootstelling op dag t (zelfde aantallen, koers van die dag). Daarna de
     werkelijke P&L van dag t+1 ernaast. Overschrijding = verlies > VaR.
-    Geeft een booleaanse array (True = overschrijding), oudste dag eerst.
+    Geeft (pnl, var): twee arrays per testdag, oudste dag eerst.
+    Overschrijding op dag i:  pnl[i] < -var[i].
     """
     rets = simple_returns(prices)
     qty = np.array([positions.get(t, 0) for t in tickers], dtype=float)
-    hits = []
+    pnl, var = [], []
     for t in range(window, len(rets)):
         past = rets[t - window:t]
         expo = qty * prices[t]          # prices[t] = koers bij aanvang van rets[t]
         if method == "HIST":
-            var = historical_var(past @ expo, level)
+            var.append(historical_var(past @ expo, level))
         else:
-            var = parametric_var(past, expo, level)
-        hits.append(rets[t] @ expo < -var)
-    return np.array(hits)
+            var.append(parametric_var(past, expo, level))
+        pnl.append(rets[t] @ expo)
+    return np.array(pnl), np.array(var)
 
 
 def kupiec_pof(exceptions, days, p=0.01):
@@ -309,9 +310,19 @@ def main(work):
               % (n_test, days[WINDOW + 1], days[-1]),
               "BOOK     METHOD  EXCEPT  EXPECT  KUPIEC LR  P-VALUE  LAST250  ZONE",
               rule]
+    series = []     # dagreeksen voor RISK.BTSERIES (dashboard)
+    test_days = days[WINDOW + 1:]
     for book in sorted(books):
+        bt = {m: backtest(prices, tickers, books[book], m)
+              for m in ("HIST", "NORMAL")}
+        pnl = bt["HIST"][0]
+        for i, day in enumerate(test_days):
+            series.append("%-8s %s %+015.2f %015.2f %015.2f"
+                          % (book, day, pnl[i], bt["HIST"][1][i],
+                             bt["NORMAL"][1][i]))
         for method in ("HIST", "NORMAL"):
-            hits = backtest(prices, tickers, books[book], method)
+            m_pnl, m_var = bt[method]
+            hits = m_pnl < -m_var
             x, x250 = int(hits.sum()), int(hits[-WINDOW:].sum())
             lr, pval = kupiec_pof(x, len(hits), 0.01)
             zone, line_rc = check_backtest(pval, basel_zone(x250))
@@ -326,6 +337,7 @@ def main(work):
               "LIMITS CHECKED ON HIST; NORMAL AND MC-T5 FOR COMPARISON",
               "RETURN CODE %d" % rc]
     write_report(work / "REPORT.txt", lines)
+    write_report(work / "BTSERIES.txt", series)
     print("\n".join(lines))
     return rc
 

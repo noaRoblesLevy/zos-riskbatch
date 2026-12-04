@@ -11,3 +11,4 @@ zowe.config*.json
 zpw.txt
 .env
 *.stackdump
+dashboard/.cache/
