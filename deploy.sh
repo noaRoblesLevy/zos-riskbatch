@@ -47,6 +47,7 @@ zowe zos-files upload file-to-data-set data/LIMITS.txt   "$HLQ.RISK.LIMITS"
 upjcl RISKJOB
 upjcl RISKCOMP
 zowe zos-files upload file-to-data-set rexx/RISKRC.rexx  "$HLQ.RISK.EXEC(RISKRC)"
+zowe zos-files upload file-to-data-set rexx/RISK.rexx    "$HLQ.RISK.EXEC(RISK)"
 zowe zos-files upload file-to-data-set cobol/RISKVAL.cbl "$HLQ.RISK.CBL(RISKVAL)"
 
 echo "== USS"

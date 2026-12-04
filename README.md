@@ -16,6 +16,8 @@ tools/fetch_data.py  --Zowe CLI-->  HLQ.RISK.PRICES     (FB/80, fixed columns)
                                     HLQ.RISK.LIMITS
                                           |
                                     RISKJOB (JCL)
+                                     STEP VALIDATE COBOL: checks positions,
+                                                  RC 8 stops the run
                                      STEP ENGINE  BPXBATCH -> Python 3.9 + NumPy 1.18
                                                   VaR99 / ES97.5: HIST, NORMAL, MC-T5
                                                   rolling backtest + Kupiec test
@@ -23,7 +25,58 @@ tools/fetch_data.py  --Zowe CLI-->  HLQ.RISK.PRICES     (FB/80, fixed columns)
                                                   sets job RC: 0 = OK, 4 = limit alert
                                           |
                                     HLQ.RISK.REPORT
+                                          |
+                                    RISK (REXX command in TSO): dashboard,
+                                    rerun, change limits
 ```
+
+## The TSO command
+
+```
+READY
+EX 'Z71814.RISK.EXEC(RISK)'
+
+ RISKBATCH  end-of-day risk   as of 20261127         RETURN CODE 4
+ ====================================================================
+ BOOK     MAAT        VALUE       LIMIT  GEBRUIK
+ --------------------------------------------------------------------
+ EQUITY   VAR99       52,339      60,000     87% [########..] OK
+          ES975       60,165      70,000     85% [########..] OK
+ MACRO    VAR99       19,350      18,000    107% [##########] BREACH
+          ES975       23,713      22,000    107% [##########] BREACH
+ --------------------------------------------------------------------
+ INPUT      7 geldig, 0 afgekeurd
+ BACKTEST   EQUITY   HIST  15 van 7.3 verwacht  p=0.012  REJECT
+ BACKTEST   MACRO    HIST  10 van 7.3 verwacht  p=0.340  GREEN
+```
+
+| Command | What it does |
+|---|---|
+| `RISK` | dashboard of the latest report, with limit usage bars |
+| `RISK RUN` | submits RISKJOB, waits (bounded, max 90 s), shows the dashboard |
+| `RISK LIMIT MACRO VAR99 25000` | changes a limit in `HLQ.RISK.LIMITS` |
+| `RISK HELP` | usage |
+
+Raising the MACRO limits clears both breaches, but the job still ends with RC 4: the EQUITY
+backtest rejection is model risk, and **model risk is not fixed by raising a limit**.
+
+## Input validation (COBOL)
+
+`RISKVAL` runs first. It builds the set of valid tickers from `HLQ.RISK.PRICES` and checks every
+position: book present, ticker present and priced, sign `+`/`-`, numeric quantity. Accepted
+records go to `HLQ.RISK.POSVALID` (the only input the engine sees), rejects with a reason to
+`HLQ.RISK.POSREJ` and into the report:
+
+```
+RISKVAL04W EQUITY   spy      +000000000100 TICKER ONBEKEND: GEEN KOERSEN IN PRICES
+RISKVAL04W MACRO    TLT      +00000000ABCD AANTAL IS GEEN GETAL (KOLOM 20-31)
+RISKVAL04W MACRO    GLD      0000000000100 AANTAL MOET MET + OF - BEGINNEN (KOLOM 19)
+```
+
+RC 0 all valid, RC 4 some rejected (the engine runs on the valid ones), RC 8 nothing valid
+or an empty file: JCL `IF/THEN` skips the engine, so a risk number is never produced from
+bad input. Every `READ` is followed by an explicit `FILE STATUS` check, because an I/O error
+triggers neither `AT END` nor `NOT AT END` and would loop forever.
 
 ## Sample report
 
@@ -116,7 +169,12 @@ Requirements: Zowe CLI with a working `zosmf` profile, Python 3 with `yfinance` 
 
 ```sh
 python tools/fetch_data.py          # prices since 2023 for SPY QQQ JPM XOM TLT GLD
-HLQ=Z12345 ./deploy.sh              # your z/OS user id; creates data sets, uploads everything
+HLQ=Z12345 ./deploy.sh              # your z/OS user id: data sets, uploads, COBOL compile
+```
+
+Then in TSO: `EX 'Z12345.RISK.EXEC(RISK)' 'RUN'`, or from the laptop:
+
+```sh
 zowe jobs submit data-set "Z12345.RISK.JCL(RISKJOB)" --wait-for-output
 zowe zos-files view data-set "Z12345.RISK.REPORT"
 ```
@@ -128,10 +186,13 @@ Change `HLQ.RISK.LIMITS` or `HLQ.RISK.POSITION` and resubmit to see the return c
 ```
 tools/fetch_data.py   laptop: download prices, write fixed-width input records
 deploy.sh             laptop: allocate data sets, upload data, JCL, REXX and USS scripts
-jcl/RISKJOB.jcl       the batch job (2 steps)
+jcl/RISKJOB.jcl       the batch job (3 steps)
+jcl/RISKCOMP.jcl      compile + link of RISKVAL (deploy.sh runs it)
+cobol/RISKVAL.cbl     COBOL input validation
 zos/run.sh            USS: copy data sets to USS, run the engine, copy the report back
 zos/engine.py         USS: risk engine (Python 3.9, NumPy 1.18, no SciPy)
 rexx/RISKRC.rexx      REXX step: reads the report, sets the job return code
+rexx/RISK.rexx        TSO command: dashboard, rerun, change limits
 ```
 
 ## Things the mainframe taught me
@@ -153,8 +214,8 @@ rexx/RISKRC.rexx      REXX step: reads the report, sets the job return code
 
 - [x] Rolling backtest of VaR99 with the Kupiec proportion-of-failures test
 - [ ] Volatility-weighted (EWMA) historical VaR to react faster to regime changes
-- [ ] COBOL step that validates positions before the engine runs
-- [ ] REXX command in TSO to browse the report
+- [x] COBOL step that validates positions before the engine runs
+- [x] REXX command in TSO to browse the report, rerun and change limits
 - [ ] Streamlit dashboard fed through Zowe CLI
 
 Price data comes from Yahoo Finance via `yfinance` and is not included in this repository.
